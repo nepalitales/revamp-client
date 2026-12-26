@@ -32,7 +32,10 @@ export const metadata: Metadata = {
 };
 
 async function fetchInitialMenu(): Promise<CategoryWithProducts[] | undefined> {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8787/api/client";
+  const backendOrigin = (process.env.API_URL || "http://localhost:8787")
+    .replace(/\/api\/client\/?$/i, "")
+    .replace(/\/+$/, "");
+  const apiBase = `${backendOrigin}/api/client`;
   try {
     const res = await fetch(`${apiBase}/categories`, {
       next: { revalidate: 60 },

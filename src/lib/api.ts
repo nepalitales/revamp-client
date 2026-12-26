@@ -4,8 +4,17 @@
  * Public client API integration for order windows, categories, products, and FAQs.
  */
 
+const BACKEND_ORIGIN =
+  typeof window === "undefined"
+    ? (process.env.API_URL || "http://localhost:8787")
+        .replace(/\/api\/client\/?$/i, "")
+        .replace(/\/+$/, "")
+    : "";
+
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8787/api/client";
+  typeof window === "undefined"
+    ? `${BACKEND_ORIGIN}/api/client`
+    : "/api/client";
 
 /**
  * Fetch wrapper for public client API requests.
