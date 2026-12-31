@@ -353,8 +353,8 @@ export function formatHolidayNotice(
   let text = "";
   if (isToday) {
     text = reasonClean
-      ? `CLOSED TODAY (${dateFormatted} - ${reasonClean})`
-      : `CLOSED TODAY (${dateFormatted})`;
+      ? `HOLIDAY BREAK TODAY (${dateFormatted} · ${reasonClean}) · PRE-ORDERS RESUME NEXT OPERATING DAY`
+      : `HOLIDAY BREAK TODAY (${dateFormatted}) · PRE-ORDERS RESUME NEXT OPERATING DAY`;
   } else {
     const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const tomorrowIST = istFormatter.format(tomorrowDate);
@@ -362,18 +362,12 @@ export function formatHolidayNotice(
 
     if (isTomorrow) {
       text = reasonClean
-        ? `ORDERING CLOSED TODAY · KITCHEN CLOSED TOMORROW (${dateFormatted} - ${reasonClean})`
-        : `ORDERING CLOSED TODAY · KITCHEN CLOSED TOMORROW (${dateFormatted})`;
+        ? `HOLIDAY BREAK TOMORROW (${dateFormatted} · ${reasonClean}) · BROWSE & BUILD YOUR BAG`
+        : `HOLIDAY BREAK TOMORROW (${dateFormatted}) · BROWSE & BUILD YOUR BAG`;
     } else {
-      const holidayEveDate = new Date(dateObj.getTime() - 24 * 60 * 60 * 1000);
-      const eveMonthStr = holidayEveDate
-        .toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })
-        .toUpperCase();
-      const eveFormatted = `${eveMonthStr} ${holidayEveDate.getUTCDate()}`;
-
       text = reasonClean
-        ? `HOLIDAY ON ${dateFormatted} (${reasonClean}) · NO ORDERS ON ${eveFormatted}`
-        : `HOLIDAY ON ${dateFormatted} · NO ORDERS ON ${eveFormatted}`;
+        ? `UPCOMING HOLIDAY BREAK ON ${dateFormatted} (${reasonClean})`
+        : `UPCOMING HOLIDAY BREAK ON ${dateFormatted}`;
     }
   }
 
@@ -515,7 +509,7 @@ export function getOrderWindowBannerParts(
   }
 
   function formatDayRanges(days: string[]): string {
-    if (days.length === 0) return "CURRENTLY CLOSED";
+    if (days.length === 0) return "BY SCHEDULE";
     if (days.length === 7) return "ALL DAYS";
 
     const ranges: string[] = [];
@@ -539,13 +533,15 @@ export function getOrderWindowBannerParts(
   }
 
   const openRange = formatDayRanges(openDays);
+  const holidayInfo = formatHolidayNotice(holidays);
 
   if (openDays.length === 0) {
+    const fallbackText = holidayInfo?.text || "PRE-ORDERS OPENING SOON · HANDCRAFTED FRESH DAILY";
     return {
-      scheduleText: "ORDER WINDOW · CURRENTLY CLOSED",
+      scheduleText: fallbackText,
       closedText: "",
-      holidayInfo: null,
-      fullText: "ORDER WINDOW · CURRENTLY CLOSED",
+      holidayInfo,
+      fullText: fallbackText,
     };
   }
 
@@ -560,28 +556,18 @@ export function getOrderWindowBannerParts(
   const isAfterTodayWindow = Boolean(todayWindow && istHourMinute > todayWindow.end);
   const isOpenNowToday = Boolean(todayWindow && istHourMinute >= todayWindow.start && istHourMinute <= todayWindow.end);
 
-  let scheduleText = ["ORDER WINDOW", openRange, timeStr].filter(Boolean).join(" · ");
+  const tomorrowConfig = windowMap.get((nextDayMap[istWeekday] || "") as DayKey);
+  const tomorrowTimeStr = tomorrowConfig?.windows?.[0]
+    ? `${formatH(tomorrowConfig.windows[0].start)}–${formatH(tomorrowConfig.windows[0].end)}`
+    : timeStr;
+
+  let scheduleText = `PRE-ORDERS OPEN ${openRange} · ${timeStr}`;
   if (isAfterTodayWindow) {
-    const tomorrowConfig = windowMap.get((nextDayMap[istWeekday] || "") as DayKey);
-    const tomorrowTimeStr = tomorrowConfig?.windows?.[0]
-      ? `${formatH(tomorrowConfig.windows[0].start)}–${formatH(tomorrowConfig.windows[0].end)}`
-      : timeStr;
-    scheduleText = `ORDER WINDOW CLOSED FOR TODAY · OPENS TOMORROW AT ${tomorrowTimeStr}`;
+    scheduleText = `NEXT PRE-ORDER WINDOW OPENS TOMORROW (${tomorrowTimeStr}) · BROWSE & SAVE TO BAG`;
   } else if (isOpenNowToday) {
-    scheduleText = `ORDER WINDOW IS OPEN NOW (${timeStr})`;
-  }
-
-  // Filter out closed days that are already explained by weekly off (e.g. Sunday before Monday)
-  const independentClosedDays = closedDays.filter(
-    (d) => !eveOfWeeklyOffDays.includes(d.toLowerCase())
-  );
-
-  let closedText = "";
-  if (independentClosedDays.length > 0) {
-    const closedNames = independentClosedDays
-      .map((d) => pluralMap[d] || d.toUpperCase())
-      .join(" & ");
-    closedText = `ORDERING CLOSED ON ${closedNames}`;
+    scheduleText = `PRE-ORDERS OPEN NOW (${timeStr}) · ${openRange} · HANDCRAFTED FRESH FOR NEXT-DAY DISPATCH`;
+  } else {
+    scheduleText = `PRE-ORDERS OPEN TODAY (${timeStr}) · ${openRange}`;
   }
 
   const isTodayEveOfWeeklyOff = weeklyOff
@@ -592,79 +578,51 @@ export function getOrderWindowBannerParts(
     ? weeklyOff.some((off) => off.toLowerCase() === istWeekday)
     : false;
 
-  // Dynamic explanation for weekly off and advance booking
+  const isImmediateHoliday = Boolean(
+    holidayInfo && /HOLIDAY BREAK (TODAY|TOMORROW)/i.test(holidayInfo.text)
+  );
+
+  let fullText = "";
   let dispatchOffText = "";
-  if (isTodayEveOfWeeklyOff && weeklyOff && weeklyOff.length > 0) {
+
+  if (isImmediateHoliday && holidayInfo) {
+    fullText = holidayInfo.text;
+  } else if (isTodayEveOfWeeklyOff && weeklyOff && weeklyOff.length > 0) {
     const matchingOff = weeklyOff.filter(
       (off) => prevDayMap[off.toLowerCase()] === istWeekday
     );
-    const bookDays = matchingOff
-      .map((d) => d.toUpperCase())
-      .join(" & ");
-
-    const todayName = istWeekday.toUpperCase();
-    dispatchOffText = `ORDERING CLOSED TODAY (${todayName}) · KITCHEN HAS OFF TOMORROW · NEXT ORDER WINDOW OPENS ${bookDays} (${timeStr})`;
-  } else if (isTodayWeeklyOff && weeklyOff && weeklyOff.length > 0) {
-    const nextTarget = (nextDayMap[istWeekday] || "TOMORROW").toUpperCase();
-    const todayName = istWeekday.toUpperCase();
-    if (isAfterTodayWindow) {
-      const tomorrowConfig = windowMap.get((nextDayMap[istWeekday] || "") as DayKey);
-      const tomorrowTimeStr = tomorrowConfig?.windows?.[0]
-        ? `${formatH(tomorrowConfig.windows[0].start)}–${formatH(tomorrowConfig.windows[0].end)}`
-        : timeStr;
-      const afterTarget = (nextDayMap[nextDayMap[istWeekday] || ""] || "ADVANCE").toUpperCase();
-      dispatchOffText = `ORDER WINDOW CLOSED FOR TODAY · OPENS TOMORROW AT ${tomorrowTimeStr} FOR ${afterTarget} DELIVERY · NO DELIVERIES TODAY (${todayName})`;
-    } else if (isOpenNowToday) {
-      dispatchOffText = `ORDER WINDOW IS OPEN NOW (${timeStr}) FOR ${nextTarget} DELIVERY · NO DELIVERIES TODAY (${todayName})`;
-    } else {
-      dispatchOffText = `ORDER WINDOW OPENS TODAY AT ${timeStr} FOR ${nextTarget} DELIVERY · NO DELIVERIES TODAY (${todayName})`;
-    }
-  } else if (weeklyOff && weeklyOff.length > 0) {
-    const offNames = weeklyOff
-      .map((d) => pluralMap[d.toLowerCase()] || d.toUpperCase())
-      .join(" & ");
-    const prevNames = weeklyOff
-      .map((d) => pluralMap[prevDayMap[d.toLowerCase()] || ""] || "")
-      .filter(Boolean)
-      .join(" & ");
-    const nextNames = weeklyOff
+    const nextNames = matchingOff
       .map((d) => (nextDayMap[d.toLowerCase()] || "").toUpperCase())
       .filter(Boolean)
       .join(" & ");
-    const bookDays = weeklyOff
+    const bookDays = matchingOff
       .map((d) => d.toUpperCase())
       .join(" & ");
+    const nextBookConfig = windowMap.get((matchingOff[0] || "").toLowerCase() as DayKey);
+    const nextBookTimeStr = nextBookConfig?.windows?.[0]
+      ? `${formatH(nextBookConfig.windows[0].start)}–${formatH(nextBookConfig.windows[0].end)}`
+      : timeStr;
 
-    dispatchOffText = `WE CLOSE ON ${offNames} SO THE ORDERING WINDOW IS CLOSED ON ${prevNames} · FOR ${nextNames}'S ORDER, BOOK ON ${bookDays} (ORDER WINDOW OPEN ${timeStr})`;
-  }
-
-  const holidayInfo = formatHolidayNotice(holidays);
-
-  let fullText = "";
-
-  if (isTodayEveOfWeeklyOff || isTodayWeeklyOff) {
-    const holidaySuffix = holidayInfo ? ` · ${holidayInfo.text}` : " & HOLIDAYS";
-    fullText = `${dispatchOffText}${holidaySuffix}`;
-  } else {
-    const closureParts = [closedText, dispatchOffText].filter(Boolean);
-    let fullClosedSegment = "";
-    if (closureParts.length > 0) {
-      const combinedClosures = closureParts.join(" · ");
-      if (holidayInfo) {
-        fullClosedSegment = `${combinedClosures} · ${holidayInfo.text}`;
-      } else {
-        fullClosedSegment = `${combinedClosures} & HOLIDAYS`;
-      }
-    } else if (holidayInfo) {
-      fullClosedSegment = holidayInfo.text;
+    dispatchOffText = `PRE-ORDERS OPEN ${bookDays} (${nextBookTimeStr}) FOR ${nextNames} DISPATCH · BROWSE & BUILD YOUR BAG`;
+    fullText = holidayInfo ? `${dispatchOffText} · ${holidayInfo.text}` : dispatchOffText;
+  } else if (isTodayWeeklyOff && weeklyOff && weeklyOff.length > 0) {
+    const nextTarget = (nextDayMap[istWeekday] || "TOMORROW").toUpperCase();
+    if (isAfterTodayWindow) {
+      const afterTarget = (nextDayMap[nextDayMap[istWeekday] || ""] || "NEXT-DAY").toUpperCase();
+      dispatchOffText = `NEXT PRE-ORDER WINDOW OPENS TOMORROW (${tomorrowTimeStr}) FOR ${afterTarget} DISPATCH`;
+    } else if (isOpenNowToday) {
+      dispatchOffText = `PRE-ORDERS OPEN NOW (${timeStr}) FOR ${nextTarget} DISPATCH · HANDCRAFTED FRESH`;
+    } else {
+      dispatchOffText = `PRE-ORDERS OPEN TODAY (${timeStr}) FOR ${nextTarget} DISPATCH`;
     }
-
-    fullText = [scheduleText, fullClosedSegment].filter(Boolean).join(" · ");
+    fullText = holidayInfo ? `${dispatchOffText} · ${holidayInfo.text}` : dispatchOffText;
+  } else {
+    fullText = holidayInfo ? `${scheduleText} · ${holidayInfo.text}` : scheduleText;
   }
 
   return {
     scheduleText,
-    closedText: closedText || dispatchOffText,
+    closedText: dispatchOffText,
     holidayInfo,
     fullText,
   };
@@ -1634,8 +1592,8 @@ export function formatCartNotice(
   const effectiveMsg = status?.message || msg;
   if (!effectiveMsg) {
     return {
-      title: "Ordering is currently closed",
-      subtitle: "Please check back during our regular ordering window.",
+      title: "Pre-orders open next window",
+      subtitle: "Build your bag now — checkout opens during our next ordering window.",
     };
   }
 
@@ -1644,10 +1602,10 @@ export function formatCartNotice(
   // If status is OPEN
   if (status?.isOpen) {
     return {
-      title: "Ordering is currently open",
+      title: "Pre-orders are open now",
       subtitle: status.currentWindow
-        ? `Open until ${formatMessageTime12(status.currentWindow.end)}`
-        : "Preparing for next dispatch slot",
+        ? `Open until ${formatMessageTime12(status.currentWindow.end)} for fresh next-day dispatch`
+        : "Handcrafted fresh for next-day dispatch",
     };
   }
 
@@ -1656,36 +1614,36 @@ export function formatCartNotice(
     const dayMatch = cleaned.match(/(?:off on|tomorrow\s*\()\s*([A-Za-z]+)/i);
     const dayName = dayMatch ? dayMatch[1] : "";
     return {
-      title: dayName ? `Kitchen closed for weekly off on ${dayName}` : "Kitchen closed for weekly off",
-      subtitle: cleaned.includes("Opens") || cleaned.includes("reopens")
-        ? cleaned
-        : dayName
-        ? `Ordering reopens ${dayName} for advance delivery.`
-        : "Ordering will reopen during the next scheduled window.",
+      title: dayName ? `Pre-orders open ${dayName}` : "Pre-orders open next window",
+      subtitle: dayName
+        ? `Build your bag now — checkout opens ${dayName} for fresh next-day dispatch.`
+        : "Build your bag now — checkout opens in our next scheduled window.",
     };
   }
 
   // If festival holiday
   if (/holiday/i.test(cleaned)) {
     return {
-      title: "Kitchen closed for scheduled holiday",
-      subtitle: cleaned.includes("Opens") || cleaned.includes("resume")
-        ? cleaned
-        : "Pre-orders will resume on our next operating day.",
+      title: "Taking a short holiday break",
+      subtitle: "Pre-orders resume on our next operating day — your bag stays saved!",
     };
   }
 
-  // If daily order window (after or before or general message)
+  // If daily order window (before/after hours)
   if (/closed for today|opens tomorrow|opens today|order window/i.test(cleaned)) {
+    const positiveTitle = cleaned
+      .replace(/ordering is closed for today\.?/i, "Today's window wrapped up.")
+      .replace(/order window closed for today/i, "Pre-orders resume tomorrow")
+      .trim();
     return {
-      title: cleaned,
-      subtitle: "Dishes will be handcrafted fresh for tomorrow's delivery.",
+      title: positiveTitle || "Pre-orders open next window",
+      subtitle: "Dishes are handcrafted fresh for next-day dispatch — your bag is saved.",
     };
   }
 
   return {
     title: cleaned,
-    subtitle: "Dishes will be handcrafted fresh for tomorrow's delivery.",
+    subtitle: "Dishes are handcrafted fresh for next-day dispatch.",
   };
 }
 

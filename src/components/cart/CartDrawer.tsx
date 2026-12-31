@@ -252,7 +252,7 @@ export function CartDrawer() {
                 </span>
               ) : (
                 <span className="truncate block">
-                  <strong className="font-bold">Pre-orders Paused:</strong> {cartNotice.title}
+                  <strong className="font-bold">Next Window:</strong> {cartNotice.title}
                 </span>
               )}
             </div>
@@ -673,8 +673,8 @@ export function CartDrawer() {
                     {isOpenNow
                       ? "Place Order"
                       : orderWindowStatus?.windowState === "after"
-                      ? "Ordering Closed for Today"
-                      : "Ordering Currently Closed"}
+                      ? "Pre-orders Open Tomorrow"
+                      : "Pre-orders Open Next Window"}
                   </span>
                   {isOpenNow && <ArrowRight className="w-4 h-4" />}
                 </button>
