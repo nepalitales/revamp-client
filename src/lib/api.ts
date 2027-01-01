@@ -312,6 +312,7 @@ export async function getClientHolidays(
 export interface HolidayBannerDetail {
   text: string;
   isToday: boolean;
+  isTomorrow?: boolean;
   dateFormatted: string;
   reason?: string;
 }
@@ -330,6 +331,9 @@ export function formatHolidayNotice(
     day: "2-digit",
   });
   const todayIST = istFormatter.format(now); // "YYYY-MM-DD"
+  const tomorrowIST = istFormatter.format(
+    new Date(now.getTime() + 24 * 60 * 60 * 1000)
+  );
 
   // Only consider today or future holidays, sorted by date ascending
   const upcoming = holidays
@@ -338,8 +342,12 @@ export function formatHolidayNotice(
 
   if (upcoming.length === 0) return null;
 
-  const target = upcoming[0];
+  // Prioritize tomorrow's holiday when present because tomorrow's holiday pauses today's pre-orders;
+  // on the holiday date itself (today), pre-orders for tomorrow remain open.
+  const tomorrowHoliday = upcoming.find((h) => h.date === tomorrowIST);
+  const target = tomorrowHoliday || upcoming[0];
   const isToday = target.date === todayIST;
+  const isTomorrow = target.date === tomorrowIST;
 
   // Format date display (e.g. "OCT 11")
   const [y, m, d] = target.date.split("-").map(Number);
@@ -351,29 +359,24 @@ export function formatHolidayNotice(
   const reasonClean = target.reason ? target.reason.trim().toUpperCase() : "";
 
   let text = "";
-  if (isToday) {
+  if (isTomorrow) {
     text = reasonClean
-      ? `HOLIDAY BREAK TODAY (${dateFormatted} · ${reasonClean}) · PRE-ORDERS RESUME NEXT OPERATING DAY`
-      : `HOLIDAY BREAK TODAY (${dateFormatted}) · PRE-ORDERS RESUME NEXT OPERATING DAY`;
+      ? `HOLIDAY BREAK TOMORROW (${dateFormatted} · ${reasonClean}) · BROWSE & BUILD YOUR BAG`
+      : `HOLIDAY BREAK TOMORROW (${dateFormatted}) · BROWSE & BUILD YOUR BAG`;
+  } else if (isToday) {
+    text = reasonClean
+      ? `${dateFormatted} (${reasonClean})`
+      : `${dateFormatted} HOLIDAY`;
   } else {
-    const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    const tomorrowIST = istFormatter.format(tomorrowDate);
-    const isTomorrow = target.date === tomorrowIST;
-
-    if (isTomorrow) {
-      text = reasonClean
-        ? `HOLIDAY BREAK TOMORROW (${dateFormatted} · ${reasonClean}) · BROWSE & BUILD YOUR BAG`
-        : `HOLIDAY BREAK TOMORROW (${dateFormatted}) · BROWSE & BUILD YOUR BAG`;
-    } else {
-      text = reasonClean
-        ? `UPCOMING HOLIDAY BREAK ON ${dateFormatted} (${reasonClean})`
-        : `UPCOMING HOLIDAY BREAK ON ${dateFormatted}`;
-    }
+    text = reasonClean
+      ? `UPCOMING HOLIDAY BREAK ON ${dateFormatted} (${reasonClean})`
+      : `UPCOMING HOLIDAY BREAK ON ${dateFormatted}`;
   }
 
   return {
     text,
     isToday,
+    isTomorrow,
     dateFormatted,
     reason: target.reason,
   };
@@ -578,9 +581,7 @@ export function getOrderWindowBannerParts(
     ? weeklyOff.some((off) => off.toLowerCase() === istWeekday)
     : false;
 
-  const isImmediateHoliday = Boolean(
-    holidayInfo && /HOLIDAY BREAK (TODAY|TOMORROW)/i.test(holidayInfo.text)
-  );
+  const isImmediateHoliday = Boolean(holidayInfo?.isTomorrow);
 
   let fullText = "";
   let dispatchOffText = "";
